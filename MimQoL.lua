@@ -49,6 +49,11 @@ local DEFAULTS = {
     argusTrackerSize = 32,
     argusTrackerHold = 5,
     argusTrackerDuration = 25,
+    starTracker = true,
+    starTrackerX = 0,
+    starTrackerY = 120,
+    starTrackerSize = 32,
+    starTrackerHold = 8,
     cooldownReminder = true,
     cooldownReminderCombatOnly = false,
     cooldownReminderEntries = "",
@@ -138,6 +143,7 @@ local LABELS = {
     petReminderAttack = "소환수 미공격 알림",
     petReminderHealth = "소환수 체력 30% 미만 알림",
     argusTracker = "악마 흑마법사 아르거스 차원문 추적",
+    starTracker = "포식 악마사냥꾼 붕괴하는 별 횟수 추적",
     cooldownReminder = "쿨타임 알림 사용",
     cooldownReminderCombatOnly = "전투 중에만 표시",
     autoGreet = "자동 인사 사용",
@@ -179,6 +185,7 @@ local DESCRIPTIONS = {
     petReminderAttack = "전투 중에 내 대상이 살아 있고 공격할 수 있는 전투 중인 적인데, 살아 있는 소환수에게 공격 대상이 3초간 없으면 공격 명령을 내리도록 안내합니다. 처치 직후나 파티원만 싸우는 동안에는 알리지 않습니다. 대상의 상태를 읽을 수 없는 경우(일부 인스턴스 제한)에는 그 조건을 건너뛰고 알릴 수 있습니다.",
     petReminderHealth = "소환수 체력이 30% 미만이면 사냥꾼은 동물 치료를, 흑마법사는 생명력 집중을 안내합니다.",
     argusTracker = "악마 전문화에서 악마폭군 소환 중 아르거스의 지배자(1276166) 버프가 있는 동안, 굴단의 손 시전 성공 두 번마다 차원문 악마 1마리로 세어 지금 몇 마리째인지, 다음 악마까지 굴단의 손이 몇 번 남았는지, 버프 남은 시간을 소수점으로 보여줍니다. 인스턴스 전투 중에는 버프가 비밀 값이라 폭군 시전부터 아래 '버프 시간'으로 끝을 추정하고 시간 옆에 (추정)을 붙입니다. 버프를 읽을 수 있을 때 실제 길이를 보면 이 값을 자동으로 고칩니다. /mq argustest로 미리 봅니다.",
+    starTracker = "포식 전문화에서 탈태 한 번 동안 붕괴하는 별을 몇 번 시전했는지 큰 글씨로 보여주고, 탈태가 끝나면 '이번 탈태 N회'를 잠시 남깁니다. 시전 성공 횟수로 세며, 임박한 종말(1227707) 중첩이 읽힐 때는 그 값으로 보정합니다. /mq startest로 미리 보고, /mq stardebug로 시전 기록을 채팅에 출력합니다.",
     cooldownReminder = "등록한 스킬과 착용 중인 장신구의 쿨타임 임박·준비 완료를 알려줍니다. 아래 세부 설정에서 아이콘·문구·소리·완료 펄스를 각각 켤 수 있습니다. Shift를 누르는 동안 알림을 생략합니다.",
     cooldownReminderCombatOnly = "전투 중에만 쿨타임 화면·소리 알림을 사용합니다. 끄면 전투 밖에서도 알립니다.",
     autoGreet = "아래에서 설정한 문구를 지정한 대기 시간 뒤에 자동으로 전송합니다. 추종자 던전과 NPC가 포함된 파티에서는 보내지 않습니다.",
@@ -220,6 +227,7 @@ local FEATURE_OPTIONS = {
     "petReminderAttack",
     "petReminderHealth",
     "argusTracker",
+    "starTracker",
     "cooldownReminder",
     "cooldownReminderCombatOnly",
     "autoGreet",
@@ -289,11 +297,12 @@ local FEATURE_CATEGORIES = {
     {
         key = "combat",
         title = "전투 알림",
-        description = "사냥꾼과 흑마법사의 소환·부활, 공격 명령, 소환수 치유가 필요한 상태를 알려주고, 악마 흑마법사의 폭군 중 차원문 악마 수를 셉니다.",
+        description = "사냥꾼과 흑마법사의 소환·부활, 공격 명령, 소환수 치유가 필요한 상태를 알려주고, 악마 흑마법사의 폭군 중 차원문 악마 수와 포식 악마사냥꾼의 탈태 중 붕괴하는 별 횟수를 셉니다.",
         options = {
             "petReminder", "petReminderMissing",
             "petReminderAttack", "petReminderHealth",
             "argusTracker",
+            "starTracker",
         },
     },
     {
@@ -2018,13 +2027,12 @@ local function createOptionsWindow()
         addEntry(category, row, 104, "수동 버튼 크기 위치 X Y 글자 축약 이동 미리보기")
     end
     -- Text fields for the chat sound category. Saved on Enter, focus loss or hide.
-    local function addArgusFields(category)
+    -- Position/size fields, preview and move buttons of an on-screen tracker.
+    -- spec: prefix, global (API table name), limits, fields, offMessage, search.
+    local function addTrackerFields(category, spec)
         local row = CreateFrame("Frame", nil, category.panel)
-        local limits = {
-            argusTrackerX = { -3000, 3000, 1 }, argusTrackerY = { -3000, 3000, 1 },
-            argusTrackerSize = { 12, 96, 1 }, argusTrackerHold = { 0, 30, 10 },
-            argusTrackerDuration = { 3, 60, 10 },
-        }
+        local limits = spec.limits
+        local pattern = "^" .. spec.prefix
         local function addField(setting, labelText, x, y, width)
             local label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
             label:SetPoint("TOPLEFT", x, y)
@@ -2054,7 +2062,7 @@ local function createOptionsWindow()
                 value = math.floor(value * limit[3] + 0.5) / limit[3]
                 MimQoLDB[setting] = value
                 -- Layout only: a running count must survive this edit.
-                local tracker = _G.MimQoLArgusTracker
+                local tracker = _G[spec.global]
                 if tracker and tracker.ApplyLayout then tracker.ApplyLayout() end
                 refresh()
             end
@@ -2073,14 +2081,12 @@ local function createOptionsWindow()
             table.insert(greetingFields, edit)
             return edit
         end
-        addField("argusTrackerX", "X (화면 중앙 기준)", 40, -3, 110)
-        addField("argusTrackerY", "Y", 160, -3, 110)
-        addField("argusTrackerSize", "글자 크기", 280, -3, 90)
-        addField("argusTrackerHold", "종료 후 결과 유지(초)", 40, -53, 150)
-        addField("argusTrackerDuration", "버프 시간(초, 전투 중 추정용)", 200, -53, 200)
+        for _, info in ipairs(spec.fields) do
+            addField(info[1], info[2], info[3], info[4], info[5])
+        end
         local function closeFields()
             for _, edit in ipairs(greetingFields) do
-                if edit.setting and edit.setting:match("^argusTracker") then edit:ClearFocus() end
+                if edit.setting and edit.setting:match(pattern) then edit:ClearFocus() end
             end
         end
         local preview = CreateFrame("Button", nil, row, "BackdropTemplate")
@@ -2090,9 +2096,9 @@ local function createOptionsWindow()
         preview:SetText("화면 미리보기")
         preview:SetScript("OnClick", function()
             closeFields()
-            local tracker = _G.MimQoLArgusTracker
+            local tracker = _G[spec.global]
             if tracker and not tracker.Preview() then
-                printMessage("아르거스 차원문 추적을 켠 뒤 미리보기를 사용하세요.")
+                printMessage(spec.offMessage)
             end
         end)
         local move = CreateFrame("Button", nil, row, "BackdropTemplate")
@@ -2102,17 +2108,53 @@ local function createOptionsWindow()
         move:SetText("추적창 위치 이동")
         move:SetScript("OnClick", function(self)
             closeFields()
-            local tracker = _G.MimQoLArgusTracker
+            local tracker = _G[spec.global]
             if not tracker then return end
             local function label(active)
                 self:SetText(active and "이동 완료" or "추적창 위치 이동")
                 for _, edit in ipairs(greetingFields) do
-                    if edit.RefreshValue and edit.setting and edit.setting:match("^argusTracker") then edit:RefreshValue() end
+                    if edit.RefreshValue and edit.setting and edit.setting:match(pattern) then edit:RefreshValue() end
                 end
             end
             label(tracker.SetMoving(not tracker.IsMoving(), label))
         end)
-        addEntry(category, row, 146, "아르거스 차원문 악마 폭군 굴단의 손 위치 X Y 글자 크기 버프 시간 미리보기 위치 이동")
+        addEntry(category, row, 146, spec.search)
+    end
+    local function addArgusFields(category)
+        addTrackerFields(category, {
+            prefix = "argusTracker", global = "MimQoLArgusTracker",
+            limits = {
+                argusTrackerX = { -3000, 3000, 1 }, argusTrackerY = { -3000, 3000, 1 },
+                argusTrackerSize = { 12, 96, 1 }, argusTrackerHold = { 0, 30, 10 },
+                argusTrackerDuration = { 3, 60, 10 },
+            },
+            fields = {
+                { "argusTrackerX", "X (화면 중앙 기준)", 40, -3, 110 },
+                { "argusTrackerY", "Y", 160, -3, 110 },
+                { "argusTrackerSize", "글자 크기", 280, -3, 90 },
+                { "argusTrackerHold", "종료 후 결과 유지(초)", 40, -53, 150 },
+                { "argusTrackerDuration", "버프 시간(초, 전투 중 추정용)", 200, -53, 200 },
+            },
+            offMessage = "아르거스 차원문 추적을 켠 뒤 미리보기를 사용하세요.",
+            search = "아르거스 차원문 악마 폭군 굴단의 손 위치 X Y 글자 크기 버프 시간 미리보기 위치 이동",
+        })
+    end
+    local function addStarFields(category)
+        addTrackerFields(category, {
+            prefix = "starTracker", global = "MimQoLStarTracker",
+            limits = {
+                starTrackerX = { -3000, 3000, 1 }, starTrackerY = { -3000, 3000, 1 },
+                starTrackerSize = { 12, 96, 1 }, starTrackerHold = { 0, 30, 10 },
+            },
+            fields = {
+                { "starTrackerX", "X (화면 중앙 기준)", 40, -3, 110 },
+                { "starTrackerY", "Y", 160, -3, 110 },
+                { "starTrackerSize", "글자 크기", 280, -3, 90 },
+                { "starTrackerHold", "종료 후 결과 유지(초)", 40, -53, 150 },
+            },
+            offMessage = "붕괴하는 별 추적을 켠 뒤 미리보기를 사용하세요.",
+            search = "포식 악마사냥꾼 탈태 붕괴하는 별 횟수 위치 X Y 글자 크기 미리보기 위치 이동",
+        })
     end
 
     local function addChatSoundFields(category)
@@ -2382,7 +2424,8 @@ local function createOptionsWindow()
         end
         if definition.key == "combat" then
             for _, key in ipairs({ "argusTrackerX", "argusTrackerY", "argusTrackerSize", "argusTrackerHold",
-                "argusTrackerDuration" }) do
+                "argusTrackerDuration", "starTrackerX", "starTrackerY", "starTrackerSize",
+                "starTrackerHold" }) do
                 table.insert(defaultKeys, key)
             end
         end
@@ -2442,6 +2485,7 @@ local function createOptionsWindow()
             if key == "greetManualMode" then addOverlayOptions(category) end
             if key == "chatSoundChannel" then addChatSoundFields(category) end
             if key == "argusTracker" then addArgusFields(category) end
+            if key == "starTracker" then addStarFields(category) end
             if greetingScenarios[key] then
                 addGreetingFields(category, key)
             end
@@ -3991,6 +4035,7 @@ local COMMANDS = {
     ilvl = "bagItemLevel",
     pet = "petReminder",
     argus = "argusTracker",
+    star = "starTracker",
     greet = "autoGreet",
     cooldown = "cooldownReminder",
     portal = "dungeonPortal",
@@ -4014,6 +4059,8 @@ applyFeatureChange = function(key)
         if _G.MimQoLBagItemLevel then _G.MimQoLBagItemLevel.ApplySettings() end
     elseif key == "argusTracker" then
         if _G.MimQoLArgusTracker then _G.MimQoLArgusTracker.ApplySettings() end
+    elseif key == "starTracker" then
+        if _G.MimQoLStarTracker then _G.MimQoLStarTracker.ApplySettings() end
     elseif key == "cooldownReminder" or key == "cooldownReminderCombatOnly" then
         if _G.MimQoLCooldownReminder then _G.MimQoLCooldownReminder.ApplySettings() end
     elseif key == "petReminder"
@@ -4116,6 +4163,21 @@ SlashCmdList["MIMQOL"] = function(input)
             printMessage(tracker.ToggleDebug() and "아르거스 시전 기록을 켰습니다. 폭군 중 시전한 주문 ID가 채팅에 나옵니다."
                 or "아르거스 시전 기록을 껐습니다.")
         end
+        return
+    end
+
+    if command == "stardebug" then
+        local tracker = _G.MimQoLStarTracker
+        if tracker and tracker.ToggleDebug then
+            printMessage(tracker.ToggleDebug() and "붕괴하는 별 시전 기록을 켰습니다. 시전한 주문 ID와 판정이 채팅에 나옵니다."
+                or "붕괴하는 별 시전 기록을 껐습니다.")
+        end
+        return
+    end
+
+    if command == "startest" then
+        local tracker = _G.MimQoLStarTracker
+        if not tracker or not tracker.Preview() then printMessage("붕괴하는 별 추적을 켠 뒤 미리보기를 사용하세요.") end
         return
     end
 

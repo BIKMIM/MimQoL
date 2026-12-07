@@ -16,5 +16,6 @@ BagItemLevel.lua
 ChatSound.lua
 AuraDecimals.lua
 ArgusTracker.lua
+StarTracker.lua
 MacroKeeper.lua
 ActionBarKeeper.lua

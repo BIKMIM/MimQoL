@@ -687,25 +687,29 @@ local function create()
     button(window, "닫기", 420, -638, 104, function() window:Hide() end)
     -- Not in UISpecialFrames: opening the spellbook closes those windows, but
     -- spells are dragged from it. Escape is handled here instead; other keys
-    -- pass through. Keyboard propagation cannot change in combat, so Escape
-    -- then simply reaches the game as usual.
-    window:EnableKeyboard(true)
-    if window.SetPropagateKeyboardInput then window:SetPropagateKeyboardInput(true) end
-    window:SetScript("OnKeyDown", function(self, key)
-        if InCombatLockdown and InCombatLockdown() then return end
-        if not self.SetPropagateKeyboardInput then return end
-        if key == "ESCAPE" then
-            self:SetPropagateKeyboardInput(false)
-            self:Hide()
+    -- pass through. SetPropagateKeyboardInput is protected in combat, so the
+    -- window takes the keyboard only out of combat (armed with propagation
+    -- on); in combat it takes no keys and Escape reaches the game as usual.
+    local function inCombat() return InCombatLockdown and InCombatLockdown() and true or false end
+    local function armKeyboard(self)
+        if self.SetPropagateKeyboardInput and not inCombat() then
+            self:SetPropagateKeyboardInput(true)
+            self:EnableKeyboard(true)
         else
-            self:SetPropagateKeyboardInput(true)
+            self:EnableKeyboard(false)
         end
+    end
+    window:EnableKeyboard(false)
+    window:SetScript("OnKeyDown", function(self, key)
+        -- Propagation is already on here, so every key but Escape passes through.
+        if key ~= "ESCAPE" or inCombat() then return end
+        self:SetPropagateKeyboardInput(false)
+        self:Hide()
     end)
-    window:HookScript("OnShow", function(self)
-        if self.SetPropagateKeyboardInput and not (InCombatLockdown and InCombatLockdown()) then
-            self:SetPropagateKeyboardInput(true)
-        end
-    end)
+    window:HookScript("OnShow", armKeyboard)
+    window:HookScript("OnHide", function(self) self:EnableKeyboard(false) end)
+    window:RegisterEvent("PLAYER_REGEN_ENABLED")
+    window:SetScript("OnEvent", function(self) if self:IsShown() then armKeyboard(self) end end)
     window:Hide()
 end
 

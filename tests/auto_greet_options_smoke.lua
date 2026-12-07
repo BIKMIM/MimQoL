@@ -115,7 +115,7 @@ local fields, count = {}, 0
 for _, frame in ipairs(frames) do
     if frame.setting then fields[frame.setting] = frame; count = count + 1 end
 end
-check(count == 23, "five message/delay pairs, four display fields, four chat sound fields and five Argus tracker fields; no multiline preset editor")
+check(count == 27, "five message/delay pairs, four display fields, four chat sound fields, five Argus and four star tracker fields; no multiline preset editor")
 check(MimQoLDB.greetManualMode == false, "existing users keep automatic mode")
 check(MimQoLDB.greetEntryPhrases == "안녕하세요", "entry phrase default")
 check(MimQoLDB.greetOverlayChars == 8, "short label default")
